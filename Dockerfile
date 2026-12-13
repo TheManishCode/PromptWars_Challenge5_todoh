@@ -17,6 +17,10 @@ RUN cd downward && strip builds/release/bin/downward && rm -rf builds/release/se
 FROM python:3.14-slim-bookworm AS runtime
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 EVENTMATE_FD=/opt/solvers/downward/fast-downward.py EVENTMATE_VAL=/opt/solvers/VAL/build/bin/Validate \
     EVENTMATE_DATA_DIR=/data EVENTMATE_MODE=shared EVENTMATE_ACCESS_LOG=stderr
+# Debian publishes security updates for this base image after the tag is built, and the deploy check fails on any HIGH or CRITICAL
+# finding that has a fix: take those updates at build time instead of waiting for a new tag. The lists are removed again, so the
+# image keeps no package index it does not need.
+RUN apt-get update && apt-get -y upgrade && rm -rf /var/lib/apt/lists/*
 RUN useradd --system --uid 10001 --create-home todoh && mkdir /data && chown todoh /data && chmod 700 /data
 COPY --from=solvers /build/downward /opt/solvers/downward
 COPY --from=solvers /build/VAL/build/bin /opt/solvers/VAL/build/bin
