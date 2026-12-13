@@ -321,9 +321,10 @@ class EventMate:
         request = intake.to_request(draft, raw_text, today, source, messages)
         return self.manager.run_request(request, today=today, guest_list_id=guest_list_id, change_reason="initial plan from the intake conversation, confirmed by the user")
 
-    def _dry_run_ok(self, request):
-        """(a full plan was built, what that plan would leave undecided). Used by the trade-off negotiator."""
-        out = self.manager.run_request(request, today=self._today, guest_list_id=self._guest_list_id, persist=False)
+    def _dry_run_ok(self, request, today: date | None = None):
+        """(a full plan was built, what that plan would leave undecided). Used by the trade-off negotiator, which passes the
+        date it is proposing for: the plan must be checked against that date, not against whenever the service last saw a clock."""
+        out = self.manager.run_request(request, today=today or self._today, guest_list_id=self._guest_list_id, persist=False)
         if out.status != "planned":
             return False, ()
         return True, tuple(u.label or u.name for u in out.plan.validation.blocking_unverified())

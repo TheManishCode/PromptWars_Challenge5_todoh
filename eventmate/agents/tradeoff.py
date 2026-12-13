@@ -97,7 +97,7 @@ class TradeoffAgent:
         self,
         repo: VendorRepository,
         logger: DecisionLogger,
-        verify: Callable[[EventRequest], object],  # returns bool, or (bool, what the plan would leave undecided)
+        verify: Callable[[EventRequest, date], object],  # returns bool, or (bool, what the plan would leave undecided); takes the date the trade-off is proposed for
         budget_policy: BudgetPolicy | None = None,
         policy: TradeoffPolicy | None = None,
     ):
@@ -107,12 +107,12 @@ class TradeoffAgent:
 
     # ------------------------------------------------------------- public
 
-    def _check(self, request: EventRequest):
-        r = self.verify(request)
+    def _check(self, request: EventRequest, today: date):
+        r = self.verify(request, today)
         return (bool(r[0]), tuple(r[1])) if isinstance(r, tuple) else (bool(r), ())
 
     def propose(self, request: EventRequest, today: date, fares: CheapestDates | None = None, travel: GuestTravel | None = None) -> TradeoffReport:
-        if self._check(request)[0]:
+        if self._check(request, today)[0]:
             report = TradeoffReport(status="not_needed", request=request)
             self._log(request, report, [])
             return report
@@ -123,7 +123,7 @@ class TradeoffAgent:
         for cand in ranked:
             if len(options) >= self.policy.max_options:
                 break
-            ok, needs = self._check(cand.request)
+            ok, needs = self._check(cand.request, today)
             if not ok:
                 rejected.append(cand)
                 continue
