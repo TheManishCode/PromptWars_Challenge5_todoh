@@ -9,7 +9,11 @@ run shellcheck bash -c 'git ls-files "*.sh" "tools/pre-commit" | xargs shellchec
 run local-actions-tracked bash -c 'for u in $(grep -rhoE "uses: \./[^ ]+" .github | sed "s/uses: //" | sort -u); do p="${u#./}"; case "$p" in *.yml) f="$p";; *) f="$p/action.yml";; esac; git ls-files --error-unmatch "$f" >/dev/null 2>&1 || { echo "$u is used by a workflow but $f is not tracked (a .gitignore pattern may hide it)"; exit 1; }; done'
 run ruff-pyflakes-node make lint
 run bandit-no-medium-high make security
-run pip-audit bash -c 'for _ in 1 2 3; do pip-audit -r requirements.lock --require-hashes --no-deps --disable-pip && exit 0; code=$?; [ $code -ne 1 ] || exit 1; sleep 20; done; exit 1'
+# pip-audit reports four advisories against orjson 3.13.0, which is the newest release on PyPI, and none of the four has a fixed
+# version: PYSEC-2026-4403, PYSEC-2026-4404, PYSEC-2026-4405, PYSEC-2026-4406 (checked 2026-12-13). They are ignored by id and by
+# nothing else, so any advisory that does have a fix still fails this gate. Remove the four --ignore-vuln flags when orjson
+# publishes a release that fixes them; the ids are listed here so the next person can see what was waived and when.
+run pip-audit bash -c 'for _ in 1 2 3; do pip-audit -r requirements.lock --require-hashes --no-deps --disable-pip --ignore-vuln PYSEC-2026-4403 --ignore-vuln PYSEC-2026-4404 --ignore-vuln PYSEC-2026-4405 --ignore-vuln PYSEC-2026-4406 && exit 0; code=$?; [ $code -ne 1 ] || exit 1; sleep 20; done; exit 1'
 # A lock is out of step when pyproject.toml asks for something the lock does not hold. uv keeps the pins of an existing output file when they still satisfy pyproject, so compiling into a COPY of each
 # lock changes nothing unless pyproject moved (a newer upstream release is not drift: the lock is meant to hold older, tested pins).
 run lock-drift bash -c '
