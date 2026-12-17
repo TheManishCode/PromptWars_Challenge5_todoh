@@ -284,7 +284,7 @@ def test_the_cheapest_day_is_found_and_unreadable_prices_are_skipped_not_guessed
                               dp(d + timedelta(days=4), 10**9), dp(d + timedelta(days=5), None)])
     out = p.cheapest_dates("DEL", "BOM", d, d + timedelta(days=10))
     assert [(f.day, f.price_inr) for f in out.days] == [(d, 5200), (d + timedelta(days=1), 4100)] and out.cheapest.price_inr == 4100
-    assert "5 price(s)" in out.warnings[0] and fake.filters.from_date == "2026-12-12" and out.source == "tool:fli"
+    assert "5 price(s)" in out.warnings[0] and fake.filters.from_date == DAY.isoformat() and out.source == "tool:fli"
 
 
 def test_no_prices_is_an_empty_answer_and_a_failure_is_a_plain_error():
