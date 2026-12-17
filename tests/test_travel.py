@@ -10,11 +10,17 @@ from pydantic import ValidationError
 from eventmate.schemas import CheapestDates, DateFare, FlightOption, FlightSearch, FlightSegmentInfo
 from eventmate.service import EventMate
 from tests.conftest import TODAY
+
+# `fli` refuses a travel date in the past and reads the real calendar, so the fixture dates are offsets from today.
+# A fixed calendar day expires, and when it does the nightly goes red for a reason that has nothing to do with the code.
+DAY = date.today() + timedelta(days=14)
+DAY_2 = DAY + timedelta(days=3)
+DAY_3 = DAY + timedelta(days=6)
 from eventmate.integrations.travel import FlightProvider, FliProvider, TravelError, search_multi_city
 from eventmate.web.app import create_app
 
 
-def seg(frm="DEL", to="BOM", day=date(2026, 12, 12), flight="6107", airline="IndiGo"):
+def seg(frm="DEL", to="BOM", day=DAY, flight="6107", airline="IndiGo"):
     return FlightSegmentInfo(
         airline_code="6E", airline_name=airline, flight_number=flight, from_code=frm, to_code=to,
         departs=datetime(day.year, day.month, day.day, 9, 30), arrives=datetime(day.year, day.month, day.day, 12, 5), duration_min=155,
@@ -76,7 +82,7 @@ def test_booking_url_must_be_https_google_flights():
 
 
 def legs3():
-    return [("DEL", "BOM", date(2026, 12, 12)), ("BOM", "GOI", date(2026, 12, 15)), ("GOI", "DEL", date(2026, 12, 18))]
+    return [("DEL", "BOM", DAY), ("BOM", "GOI", DAY_2), ("GOI", "DEL", DAY_3)]
 
 
 def table():
@@ -103,10 +109,10 @@ def test_multi_city_with_a_failing_or_priceless_leg_has_no_total_and_names_the_l
 
 
 @pytest.mark.parametrize("legs, msg", [
-    ([("DEL", "BOM", date(2026, 12, 12))], "at least 2 legs"),
-    ([("DEL", "BOM", date(2026, 12, 12))] * 7, "at most 6 legs"),
-    ([("DEL", "BOM", date(2026, 12, 15)), ("BOM", "GOI", date(2026, 12, 12))], "not before"),
-    ([("DEL", "DEL", date(2026, 12, 12)), ("DEL", "BOM", date(2026, 12, 13))], "same airport"),
+    ([("DEL", "BOM", DAY)], "at least 2 legs"),
+    ([("DEL", "BOM", DAY)] * 7, "at most 6 legs"),
+    ([("DEL", "BOM", DAY_2), ("BOM", "GOI", DAY)], "not before"),
+    ([("DEL", "DEL", DAY), ("DEL", "BOM", DAY + timedelta(days=1))], "same airport"),
 ])
 def test_multi_city_validates_legs_before_any_search(legs, msg):
     fake = Fake(table())
@@ -150,7 +156,7 @@ def adapter(search):
 
 def test_adapter_maps_results_requests_inr_and_rounds_to_whole_rupees():
     s = FakeSearch([_fli_result(4321.4)])
-    out = adapter(s).search_one_way("DEL", "BOM", date(2026, 12, 12))
+    out = adapter(s).search_one_way("DEL", "BOM", DAY)
     assert s.kwargs["currency"] == "INR"
     assert out.source == "tool:fli" and out.options[0].price_inr == 4321 and out.options[0].segments[0].from_code == "DEL"
     assert out.options[0].segments[0].flight_number == "6107"
@@ -158,13 +164,13 @@ def test_adapter_maps_results_requests_inr_and_rounds_to_whole_rupees():
 
 
 def test_adapter_refuses_a_price_in_another_currency_instead_of_mislabelling_it():
-    out = adapter(FakeSearch([_fli_result(71.0, currency="USD")])).search_one_way("DEL", "BOM", date(2026, 12, 12))
+    out = adapter(FakeSearch([_fli_result(71.0, currency="USD")])).search_one_way("DEL", "BOM", DAY)
     assert out.options[0].price_inr is None  # never shown as rupees
     assert any("USD" in w for w in out.warnings)
 
 
 def test_adapter_no_results_is_an_empty_search_not_an_error():
-    assert adapter(FakeSearch(None)).search_one_way("DEL", "BOM", date(2026, 12, 12)).options == ()
+    assert adapter(FakeSearch(None)).search_one_way("DEL", "BOM", DAY).options == ()
 
 
 def test_adapter_maps_failures_to_travel_error_and_never_leaks_internals():
@@ -172,19 +178,19 @@ def test_adapter_maps_failures_to_travel_error_and_never_leaks_internals():
 
     for exc in (SearchTimeoutError("timed out"), SearchConnectionError("blocked"), RuntimeError("boom")):
         with pytest.raises(TravelError):
-            adapter(FakeSearch(exc=exc)).search_one_way("DEL", "BOM", date(2026, 12, 12))
+            adapter(FakeSearch(exc=exc)).search_one_way("DEL", "BOM", DAY)
 
 
 def test_adapter_validates_input_before_calling_out():
     s = FakeSearch([_fli_result()])
     for args in (("del", "BOM"), ("DEL", "B0M"), ("DEL", "DEL"), ("QQQ", "BOM"), ("DEL; rm -rf /", "BOM")):
         with pytest.raises(ValueError):
-            adapter(s).search_one_way(*args, date(2026, 12, 12))
+            adapter(s).search_one_way(*args, DAY)
     assert s.kwargs is None
     with pytest.raises(ValueError):
-        adapter(s).search_one_way("DEL", "BOM", date(2026, 12, 12), adults=0)
+        adapter(s).search_one_way("DEL", "BOM", DAY, adults=0)
     with pytest.raises(ValueError):
-        adapter(s).search_one_way("DEL", "BOM", date(2026, 12, 12), cabin="warp")
+        adapter(s).search_one_way("DEL", "BOM", DAY, cabin="warp")
 
 
 def test_missing_fli_fails_closed_with_an_install_hint(monkeypatch):
@@ -199,7 +205,7 @@ def test_missing_fli_fails_closed_with_an_install_hint(monkeypatch):
 
     monkeypatch.setattr(builtins, "__import__", deny)
     with pytest.raises(TravelError, match="not installed"):
-        FliProvider().search_one_way("DEL", "BOM", date(2026, 12, 12))
+        FliProvider().search_one_way("DEL", "BOM", DAY)
 
 
 # ------------------------------------------------------------- service + API
@@ -273,7 +279,7 @@ def dates_provider(results=None, exc=None):
 
 
 def test_the_cheapest_day_is_found_and_unreadable_prices_are_skipped_not_guessed():
-    d = date(2026, 12, 12)
+    d = DAY
     p, fake = dates_provider([dp(d, 5200.4), dp(d + timedelta(days=1), 4100), dp(d + timedelta(days=2), 0), dp(d + timedelta(days=3), 99, "USD"), dp(d + timedelta(days=40), 1000),
                               dp(d + timedelta(days=4), 10**9), dp(d + timedelta(days=5), None)])
     out = p.cheapest_dates("DEL", "BOM", d, d + timedelta(days=10))
@@ -282,7 +288,7 @@ def test_the_cheapest_day_is_found_and_unreadable_prices_are_skipped_not_guessed
 
 
 def test_no_prices_is_an_empty_answer_and_a_failure_is_a_plain_error():
-    d = date(2026, 12, 12)
+    d = DAY
     out = dates_provider(None)[0].cheapest_dates("DEL", "BOM", d, d)
     assert out.days == () and out.cheapest is None and "No fares came back" in out.warnings[0]
     with pytest.raises(TravelError, match="failed unexpectedly") as e:
@@ -291,12 +297,12 @@ def test_no_prices_is_an_empty_answer_and_a_failure_is_a_plain_error():
 
 
 def test_the_cheapest_day_keeps_the_lowest_when_a_day_repeats():
-    d = date(2026, 12, 12)
+    d = DAY
     out = dates_provider([dp(d, 4500), dp(d, 6000)])[0].cheapest_dates("DEL", "BOM", d, d)
     assert [f.price_inr for f in out.days] == [4500]
 
 
-@pytest.mark.parametrize("start,end,why", [(date(2026, 10, 1), date(2026, 12, 1), "past"), (date(2026, 12, 12), date(2026, 12, 1), "before"), (date(2026, 12, 1), date(2027, 2, 15), "at most 61"),
+@pytest.mark.parametrize("start,end,why", [(date(2026, 10, 1), date(2026, 12, 1), "past"), (DAY, date(2026, 12, 1), "before"), (date(2026, 12, 1), date(2027, 2, 15), "at most 61"),
                                            (date(2027, 9, 20), date(2027, 9, 30), "too far")])
 def test_the_range_is_bounded(em, start, end, why):
     with pytest.raises(ValueError, match=why):
@@ -350,7 +356,7 @@ def test_an_empty_answer_from_the_release_known_to_get_no_fares_says_what_to_ins
     real = md.version
     monkeypatch.setattr(md, "version", lambda name: "0.9.0" if name == "flights" else real(name))
     assert "pip install '.[flights]'" in t.stale_tool_hint() and "0.9.0" in t.stale_tool_hint()
-    d = date(2026, 12, 12)
+    d = DAY
     out = dates_provider(None)[0].cheapest_dates("DEL", "BOM", d, d)
     assert out.days == () and "pip install '.[flights]'" in out.warnings[0]
     monkeypatch.setattr(md, "version", lambda name: "0.10.0" if name == "flights" else real(name))
