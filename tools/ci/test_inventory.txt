@@ -103,6 +103,7 @@ tests/test_migrations.py 19
 tests/test_mission_graph.py 23
 tests/test_money_sign_percent.py 39
 tests/test_multiprocess.py 3
+tests/test_no_expiring_fixtures.py 1
 tests/test_observability.py 16
 tests/test_observations.py 25
 tests/test_observe.py 3
